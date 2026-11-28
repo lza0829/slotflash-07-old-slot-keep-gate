@@ -1,7 +1,9 @@
 from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
+
 from app.db import db
+from app.services import switching
 from app.services.common import now_iso
 
 router = APIRouter(tags=["启动链"])
@@ -15,6 +17,10 @@ class BootBody(BaseModel):
 class BootColorBody(BaseModel):
     color: str
     fail_streak: int = 0
+
+
+class GapCloseBody(BaseModel):
+    note: str = "现场清包关账"
 
 
 @router.get("/启动链")
@@ -34,37 +40,48 @@ def list_boot():
 
 @router.post("/启动链/切槽")
 def switch_slot(body: BootBody):
-    with db() as conn:
-        board = conn.execute("SELECT * FROM boards WHERE id=?", (body.board_id,)).fetchone()
-        slot = conn.execute(
-            "SELECT * FROM slots WHERE board_id=? AND slot_key=?",
-            (body.board_id, body.target_slot),
-        ).fetchone()
-        if not board or not slot:
-            raise HTTPException(400, "板卡或槽位不存在")
-        ts = now_iso()
-        # 底座占位：直接把目标槽标现运行，旧槽改空闲
-        conn.execute(
-            "UPDATE slots SET role=? WHERE board_id=? AND slot_key!=?",
-            ("空闲", body.board_id, body.target_slot),
-        )
-        conn.execute(
-            "UPDATE slots SET role=? WHERE board_id=? AND slot_key=?",
-            ("现运行", body.board_id, body.target_slot),
-        )
-        conn.execute(
-            "UPDATE boards SET active_slot=? WHERE id=?",
-            (body.target_slot, body.board_id),
-        )
-        conn.execute(
-            "UPDATE boot_chain SET pending_slot=NULL, color=?, fail_streak=0, updated_at=? WHERE board_id=?",
-            ("绿", ts, body.board_id),
-        )
-        conn.execute(
-            "INSERT INTO events(kind, ref, detail, at) VALUES (?,?,?,?)",
-            ("切槽", f"board-{body.board_id}", f"切到 {body.target_slot}", ts),
-        )
-        return {"board_id": body.board_id, "active_slot": body.target_slot, "color": "绿"}
+    # 切槽与旧槽清留同事务，口径在服务层部署期写死，请求体不得携带清留选择。
+    try:
+        return switching.switch_slot(body.board_id, body.target_slot)
+    except switching.SwitchError as exc:
+        raise HTTPException(409, str(exc))
+    except switching.RetentionFault as exc:
+        raise HTTPException(500, f"清留故障已整笔回滚：{exc}")
+
+
+@router.get("/启动链/{board_id}/旧槽重放")
+def replay_old_slot(board_id: int):
+    """读侧重放：旧槽包是否仍挂，以回执/缺口/写态三方互证后的权威判定。"""
+    try:
+        return switching.replay_old_slot(board_id)
+    except switching.SwitchError as exc:
+        raise HTTPException(404, str(exc))
+
+
+@router.get("/启动链/{board_id}/探活")
+def probe(board_id: int):
+    try:
+        return switching.probe(board_id)
+    except switching.SwitchError as exc:
+        raise HTTPException(404, str(exc))
+
+
+@router.get("/启动链/{board_id}/对账")
+def reconcile(board_id: int):
+    try:
+        return switching.reconcile(board_id)
+    except switching.SwitchError as exc:
+        raise HTTPException(404, str(exc))
+
+
+@router.post("/启动链/{board_id}/缺口/{slot_key}/关账")
+def close_gap(board_id: int, slot_key: str, body: GapCloseBody):
+    if slot_key not in ("A", "B"):
+        raise HTTPException(400, "槽位只能是 A 或 B")
+    try:
+        return switching.close_gap(board_id, slot_key, body.note)
+    except switching.SwitchError as exc:
+        raise HTTPException(409, str(exc))
 
 
 @router.post("/启动链/{board_id}/探针色")

@@ -3,8 +3,9 @@ import { api } from "../api";
 
 export default function Slots() {
   const [rows, setRows] = useState([]);
+  const load = () => api.slots().then(setRows);
   useEffect(() => {
-    api.slots().then(setRows);
+    load();
   }, []);
 
   const lamp = (role, color) => {
@@ -17,10 +18,28 @@ export default function Slots() {
     );
   };
 
+  // 旧槽挂包判定只信读侧重放结论（回执×缺口×写态互证），不凭 firmware 版本字下结论。
+  const mountTag = (r) => {
+    if (!r.is_old_slot) return <span className="muted">—（现运行）</span>;
+    if (r.mounted && r.mounted_authoritative) {
+      return (
+        <span className="tag warn">
+          仍挂包{r.open_gap_id ? ` · 缺口#${r.open_gap_id} 可核` : ""}
+        </span>
+      );
+    }
+    if (!r.mounted && r.mounted_authoritative) {
+      return <span className="tag ok">已解挂回空</span>;
+    }
+    return <span className="tag bad">口径违例：{r.mounted_reason}</span>;
+  };
+
   return (
     <section className="panel">
       <h1>闪槽</h1>
-      <p className="muted">每块板 A/B 双槽。现运行槽与空闲槽角色要能一眼分清。</p>
+      <p className="muted">
+        每块板 A/B 双槽。旧槽「包是否仍挂」以切槽回执 × 未清缺口 × 写态三方重放为准，不看版本字。
+      </p>
       <table className="table">
         <thead>
           <tr>
@@ -29,6 +48,7 @@ export default function Slots() {
             <th>角色灯</th>
             <th>固件</th>
             <th>写态</th>
+            <th>旧槽挂包重放</th>
           </tr>
         </thead>
         <tbody>
@@ -39,6 +59,7 @@ export default function Slots() {
               <td>{lamp(r.role, r.boot_color)}</td>
               <td>{r.firmware_version || "—"}</td>
               <td>{r.write_state}</td>
+              <td>{mountTag(r)}</td>
             </tr>
           ))}
         </tbody>

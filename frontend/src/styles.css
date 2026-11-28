@@ -200,3 +200,15 @@ select, input {
 .slot-lamp.run i { background: var(--cyan); box-shadow: 0 0 8px rgba(47, 224, 196, 0.55); }
 
 .stack { display: grid; gap: 1rem; }
+
+.tag {
+  display: inline-block;
+  padding: 0.12rem 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  border: 1px solid currentColor;
+  white-space: nowrap;
+}
+.tag.ok { color: var(--ok); }
+.tag.warn { color: var(--warn); }
+.tag.bad { color: var(--coral); }

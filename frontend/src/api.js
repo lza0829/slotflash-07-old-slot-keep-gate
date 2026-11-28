@@ -17,6 +17,11 @@ export const api = {
   closeOrder: (id) => j(`/api/写闪单/${id}/收口`, { method: "POST" }),
   boot: () => j("/api/启动链"),
   switchSlot: (body) => j("/api/启动链/切槽", { method: "POST", body: JSON.stringify(body) }),
+  replayOld: (boardId) => j(`/api/启动链/${boardId}/旧槽重放`),
+  probe: (boardId) => j(`/api/启动链/${boardId}/探活`),
+  reconcile: (boardId) => j(`/api/启动链/${boardId}/对账`),
+  closeGap: (boardId, slotKey, note) =>
+    j(`/api/启动链/${boardId}/缺口/${slotKey}/关账`, { method: "POST", body: JSON.stringify({ note }) }),
   setBootColor: (boardId, body) =>
     j(`/api/启动链/${boardId}/探针色`, { method: "POST", body: JSON.stringify(body) }),
   policy: () => j("/api/回退拨"),
